@@ -1,0 +1,52 @@
+function Test-StarkPlainDirectory {
+    param([string]$Path)
+
+    $directory = [IO.DirectoryInfo]::new($Path)
+    while ($null -ne $directory) {
+        $entry = Get-Item -LiteralPath $directory.FullName -Force -ErrorAction Stop
+        if (-not $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            return $false
+        }
+        $directory = $directory.Parent
+    }
+    return $true
+}
+
+function Get-StarkCleanupRoot {
+    $local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    if (-not $local -or -not $env:TEMP -or $env:TEMP -notmatch '^[a-zA-Z]:[\\/]') {
+        return
+    }
+    $expected = [IO.Path]::GetFullPath((Join-Path $local 'Temp'))
+    $actual = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
+    if ($expected -eq $actual -and (Test-StarkPlainDirectory -Path $expected)) {
+        if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($expected)).DriveType -eq [IO.DriveType]::Fixed) {
+            $expected
+        }
+    }
+}
+
+function Test-StarkTempFile {
+    param($File, [datetime]$Cutoff)
+
+    $excluded = [IO.FileAttributes]'Directory, ReparsePoint, System, Hidden, ReadOnly, Offline'
+    $File -is [IO.FileInfo] -and
+        $File.Extension -in '.tmp','.temp' -and
+        $File.LastWriteTimeUtc -lt $Cutoff -and
+        -not ($File.Attributes -band $excluded)
+}
+
+function Get-StarkCleanupPlan {
+    $cutoff = [datetime]::UtcNow.AddDays(-7)
+    try {
+        $root = Get-StarkCleanupRoot
+        if ($root) {
+            $files = @(Get-ChildItem -LiteralPath $root -File -Force -ErrorAction Stop |
+                Where-Object { Test-StarkTempFile -File $_ -Cutoff $cutoff })
+            return [pscustomobject]@{ Root = $root; Cutoff = $cutoff; Files = $files; Status = 'ready' }
+        }
+    } catch {
+        Write-Verbose 'The configured temporary directory could not be enumerated safely.'
+    }
+    [pscustomobject]@{ Root = $null; Cutoff = $cutoff; Files = @(); Status = 'User Temp could not be verified.' }
+}

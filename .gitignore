@@ -1,0 +1,10 @@
+diagnostics.json
+diagnostics.html
+events.jsonl
+DISM.txt
+SFC.txt
+*.log
+/Runs/
+/reports/
+/TestResults/
+
