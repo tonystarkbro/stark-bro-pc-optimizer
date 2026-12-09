@@ -16,7 +16,7 @@ foreach ($file in $files) {
 
 $scan = & $entry -ReportRoot $ReportRoot
 $scanReport = Get-Content -LiteralPath (Join-Path $scan.Directory 'diagnostics.json') -Raw | ConvertFrom-Json
-if ($scanReport.schemaVersion -ne 1 -or $scanReport.toolVersion -ne '5.0.0-preview.4') {
+if ($scanReport.schemaVersion -ne 1 -or $scanReport.toolVersion -ne '5.0.0-dev') {
     throw 'Scan report schema mismatch.'
 }
 foreach ($section in 'Windows','CPU','RAM','TopMemory','TopCPU','GPU','Volumes','PhysicalDisks','Startup') {

@@ -1,9 +1,9 @@
-# STARK BRO PC OPTIMIZER v5.0 Preview 4
+# STARK BRO PC OPTIMIZER v5.0 Development Preview
 
-This is a Windows 11 preview. FullCheckup combines hardware diagnostics, local HTML and JSON reports, duplicate review across fixed local drives, and an optional Windows Cleanup recommendations prompt.
+This Windows 11 preview combines hardware diagnostics, local HTML and JSON reports, duplicate review, and optional Windows Storage cleanup. See the [README](../README.md) for setup and usage.
 
-The duplicate scan skips protected Windows paths, Git checkouts, recognized VM and Download Organizer workspaces, linked folders, and files that cannot be opened exclusively. Use ProtectFolder for additional folders you want excluded. The scan lists matching copies and records your choices. It does not remove duplicates. Windows Storage handles temporary-file category selection and deletion after you confirm there.
+Duplicate review skips protected Windows paths, Git checkouts, recognized VM and Download Organizer workspaces, linked folders, and files that cannot be opened exclusively. Use `-ProtectFolder` to exclude other folders. With an explicit scan folder and removal mode, the tool rechecks the selected copies and a keeper before acting. Recycle requires `Yes`, and permanent deletion requires `DELETE`.
 
-25 Pester tests passed, with one junction fixture skipped. All ten PowerShell files parsed in Windows PowerShell 5.1. Static analysis reported zero diagnostics. The FullCheckup smoke run kept the protected sample file untouched. See the [README](../README.md) and [verification record](VERIFICATION.md).
+The Windows Recycle Bin desktop test passed with synthetic fixtures. Pester passed 47 tests, with one skipped junction fixture. PSScriptAnalyzer reported zero findings. See the [verification record](VERIFICATION.md).
 
-Live Windows cleanup, real DISM/SFC, and duplicate removal and restoration still need separate acceptance testing. The desktop GUI, app management and advanced system tweaks are planned.
+Live testing of Windows Storage cleanup, DISM/SFC, WinGet changes, and power-plan changes remains pending. Performance measurements are limited to the documented synthetic benchmark.

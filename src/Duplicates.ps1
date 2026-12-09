@@ -203,16 +203,21 @@ function Get-StarkDuplicatePlan {
 
     $row = 0
     $group = 0
-    $rows = foreach ($copies in $groupsBySignature.Values) {
+    $rows = foreach ($signature in $groupsBySignature.Keys) {
+        $copies = $groupsBySignature[$signature]
         if ($copies.Count -lt 2) { continue }
         $group++
+        # The oldest timestamp is a sorting hint, not proof of the original.
+        $suggested = ($copies | Sort-Object -Property LastWriteUtc, Path | Select-Object -First 1).Path
         foreach ($copy in $copies) {
             [pscustomobject]@{
                 Id = ++$row
                 Group = $group
+                Recommendation = if ($copy.Path -ceq $suggested) { 'Suggested keep' } else { 'Review copy' }
                 Path = $copy.Path
                 Bytes = $copy.Bytes
                 LastWriteUtc = $copy.LastWriteUtc
+                ScanSignature = $signature
             }
         }
     }
@@ -253,4 +258,110 @@ function Select-StarkDuplicateCandidate {
         }
     }
     $selected
+}
+
+function Get-StarkVerifiedDuplicateSelection {
+    param(
+        [Parameter(Mandatory)]$Plan,
+        [Parameter(Mandatory)][string]$InputText
+    )
+
+    $selected = @(Select-StarkDuplicateCandidate -Plan $Plan -InputText $InputText)
+    if (-not $selected.Count) { return }
+    if ($Plan.Limited) { throw 'Review requires a completed scan. Narrow the scan or increase its limits.' }
+
+    $selectedIds = @($selected.Id)
+    foreach ($group in ($selected | Group-Object Group)) {
+        $keepers = @($Plan.Rows | Where-Object { $_.Group -eq [int]$group.Name -and $_.Id -notin $selectedIds })
+        $keeper = $keepers[0]
+        Assert-StarkReviewedFile -Row $keeper -Plan $Plan
+        foreach ($candidate in $group.Group) {
+            Assert-StarkReviewedFile -Row $candidate -Plan $Plan
+        }
+    }
+
+    $selected
+}
+
+function Assert-StarkReviewedFile {
+    param($Row, $Plan)
+
+    $file = [IO.FileInfo]::new($Row.Path)
+    Assert-StarkLocalReportPath -Path $file.DirectoryName
+    if ((Test-StarkExcludedFolder -Path $file.DirectoryName -ExcludedRoots $Plan.ProtectedRoots) -or
+        (Test-StarkProtectedFile -File $file)) {
+        throw "Candidate $($Row.Id) is now protected. Run a fresh scan."
+    }
+    for ($folder = $file.Directory; $folder.Parent; $folder = $folder.Parent) {
+        if (Test-StarkManagedWorkspace -Directory $folder) {
+            throw "Candidate $($Row.Id) is now in a protected workspace. Run a fresh scan."
+        }
+    }
+
+    $signature = Get-StarkDuplicateSignature -File $file
+    if ($signature -cne $Row.ScanSignature -or $file.LastWriteTimeUtc.ToString('o') -cne $Row.LastWriteUtc) {
+        throw "Candidate $($Row.Id) changed or is unavailable. Run a fresh scan."
+    }
+}
+
+function Send-StarkFileToRecycleBin {
+    param([string]$Path)
+
+    $session = (Get-Process -Id $PID).SessionId
+    $explorer = Get-Process -Name explorer -ErrorAction SilentlyContinue |
+        Where-Object SessionId -eq $session | Select-Object -First 1
+    if (-not [Environment]::UserInteractive -or -not $explorer) {
+        throw 'Recycle Bin operations require Windows Explorer in the current desktop session. The file was left in place.'
+    }
+    if (-not ('StarkOptimizer.RecycleBin' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'RecycleBin.cs') -ErrorAction Stop
+    }
+    [StarkOptimizer.RecycleBin]::Send($Path)
+}
+
+function Invoke-StarkDuplicateRemoval {
+    [CmdletBinding(SupportsShouldProcess)]
+    param($Run, $Plan, [string]$InputText, [ValidateSet('Recycle','Permanent')][string]$Mode = 'Recycle')
+
+    $selected = @(Get-StarkVerifiedDuplicateSelection -Plan $Plan -InputText $InputText)
+    $operation = if ($Mode -eq 'Permanent') { 'Permanently delete' } else { 'Send to the Windows Recycle Bin' }
+    if (-not $selected.Count -or -not $PSCmdlet.ShouldProcess(
+        "$($selected.Count) selected duplicate copies", $operation)) { return }
+
+    foreach ($row in $selected) {
+        $path = [regex]::Replace($row.Path, '[\p{C}\p{Zl}\p{Zp}]', '?')
+        Write-Information "[$($row.Id)] $path" -InformationAction Continue
+    }
+    $approval = 'Yes'
+    if ($Mode -eq 'Permanent') {
+        $approval = 'DELETE'
+        Write-Information 'Permanent deletion bypasses the Recycle Bin.' -InformationAction Continue
+    } else {
+        Write-Information 'Windows must confirm the recycled item for the operation to succeed.' -InformationAction Continue
+    }
+    if ((Read-Host "$operation these copies? [$approval/No]") -ine $approval) {
+        Write-StarkEvent -Run $Run -EventName 'duplicate_removal_cancelled' -Data @{ mode = $Mode }
+        return
+    }
+
+    $selected = @(Get-StarkVerifiedDuplicateSelection -Plan $Plan -InputText $InputText)
+    foreach ($row in $selected) {
+        $keeper = $Plan.Rows | Where-Object { $_.Group -eq $row.Group -and $_.Id -notin $selected.Id } |
+            Select-Object -First 1
+        Assert-StarkReviewedFile -Row $keeper -Plan $Plan
+        Assert-StarkReviewedFile -Row $row -Plan $Plan
+        $eventData = @{ id = $row.Id; mode = $Mode }
+        Write-StarkEvent -Run $Run -EventName 'duplicate_removal_started' -Data $eventData
+        try {
+            if ($Mode -eq 'Permanent') {
+                [IO.File]::Delete($row.Path)
+            } else {
+                Send-StarkFileToRecycleBin -Path $row.Path
+            }
+        } catch {
+            Write-StarkEvent -Run $Run -EventName 'duplicate_removal_interrupted' -Data $eventData
+            throw
+        }
+        Write-StarkEvent -Run $Run -EventName 'duplicate_removal_returned' -Data $eventData
+    }
 }

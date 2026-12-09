@@ -51,9 +51,37 @@ function Get-StarkCleanupPlan {
     [pscustomobject]@{ Root = $null; Cutoff = $cutoff; Files = @(); Status = 'User Temp could not be verified.' }
 }
 
+function Get-StarkDiskSnapshot {
+    foreach ($drive in [IO.DriveInfo]::GetDrives()) {
+        try {
+            if ($drive.DriveType -eq [IO.DriveType]::Fixed -and $drive.IsReady) {
+                [pscustomobject]@{ Drive = $drive.Name; FreeBytes = $drive.AvailableFreeSpace }
+            }
+        } catch {
+            Write-Verbose 'Drive became unavailable during the space check.'
+        }
+    }
+}
+
+function Measure-StarkDiskChange {
+    param([object[]]$Before, [object[]]$After)
+
+    foreach ($drive in $After) {
+        $prior = @($Before | Where-Object Drive -eq $drive.Drive)
+        if ($prior.Count -eq 1) {
+            [pscustomobject]@{
+                Drive = $drive.Drive
+                BeforeFreeBytes = $prior[0].FreeBytes
+                AfterFreeBytes = $drive.FreeBytes
+                ChangeBytes = $drive.FreeBytes - $prior[0].FreeBytes
+            }
+        }
+    }
+}
+
 function Open-StarkCleanup {
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
-    param()
+    param($Run)
 
     if (-not $PSCmdlet.ShouldProcess('Windows Storage', 'Open Cleanup recommendations')) {
         return
@@ -65,5 +93,15 @@ function Open-StarkCleanup {
         return
     }
 
+    if ($Run) {
+        $before = @(Get-StarkDiskSnapshot)
+        Write-StarkEvent -Run $Run -EventName 'cleanup_storage_before' -Data @{ volumes = $before }
+    }
     Start-Process -FilePath 'ms-settings:storagerecommendations' -ErrorAction Stop
+    if ($Run -and (Read-Host 'After reviewing Windows Cleanup, type MEASURE to record disk space, or press Enter to finish') -ceq 'MEASURE') {
+        $change = @(Measure-StarkDiskChange -Before $before -After @(Get-StarkDiskSnapshot))
+        Write-StarkEvent -Run $Run -EventName 'cleanup_storage_observed' -Data @{ volumes = $change }
+        $change | Format-Table -AutoSize | Out-Host
+        Write-Information 'These are observed disk-space changes. Other applications can change the total.' -InformationAction Continue
+    }
 }

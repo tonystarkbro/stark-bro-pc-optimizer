@@ -1,10 +1,18 @@
 #Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
 param(
-    [ValidateSet('Scan','FullCheckup','Optimize','PreviewCleanup','Cleanup','Repair')]
+    [ValidateSet('Scan','FullCheckup','Optimize','Maintenance','Benchmark','CompareBenchmark','AppInstall','AppUpdate','PowerPlan','ComponentStore','PreviewCleanup','Cleanup','Repair')]
     [string]$Action = 'Scan',
     [string]$ReportRoot,
+    [switch]$IncludeAppUpdates,
+    [string]$PackageId,
+    [guid]$PowerPlanId,
+    [switch]$ApplyComponentCleanup,
+    [string]$BaselineReport,
+    [string]$FollowupReport,
     [string]$DuplicateRoot,
+    [switch]$RecycleDuplicates,
+    [ValidateSet('Recycle','Permanent')][string]$DuplicateRemoval,
     [string[]]$ProtectFolder = @(),
     [ValidateRange(1,2000000)][int]$DuplicateMaxEntries = 250000,
     [ValidateRange(1,4096)][int]$DuplicateMaxHashGiB = 100
@@ -14,6 +22,13 @@ $ErrorActionPreference = 'Stop'
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw 'This tool requires Windows.'
 }
+if ($RecycleDuplicates -and $DuplicateRemoval -eq 'Permanent') {
+    throw 'Choose one duplicate removal method.'
+}
+if ($RecycleDuplicates) { $DuplicateRemoval = 'Recycle' }
+if ($DuplicateRemoval -and ($Action -ne 'FullCheckup' -or -not $DuplicateRoot)) {
+    throw 'Use -DuplicateRemoval with FullCheckup and an explicit -DuplicateRoot.'
+}
 Import-Module (Join-Path $PSScriptRoot 'src/StarkOptimizer.psm1') -ErrorAction Stop
 
 $actionParameters = @{}
@@ -21,9 +36,12 @@ if ($PSBoundParameters.ContainsKey('WhatIf')) { $actionParameters.WhatIf = $PSBo
 if ($PSBoundParameters.ContainsKey('Confirm')) { $actionParameters.Confirm = $PSBoundParameters.Confirm }
 
 switch ($Action) {
-    { $_ -in 'Scan','FullCheckup','Optimize' } {
+    { $_ -in 'Scan','FullCheckup','Optimize','Maintenance' } {
         $run = New-StarkRun -Action $Action -ReportRoot $ReportRoot -WhatIf:$false -Confirm:$false
         $report = Get-StarkDiagnostic -Run $run
+        if ($Action -in 'Maintenance','FullCheckup') {
+            $report.maintenance = Get-StarkMaintenanceInventory -IncludeAppUpdates:($IncludeAppUpdates -and -not $WhatIfPreference)
+        }
         if ($Action -eq 'FullCheckup') {
             $report.tempPreview = Get-StarkCleanupPlan
             $report.tempPreview = @{
@@ -38,14 +56,16 @@ switch ($Action) {
                     Write-Warning 'Scan reached its entry or hashing limit. The duplicate list is partial.'
                 }
                 if ($plan.GroupCount -gt 0) {
-                    $plan.Rows | Select-Object Id, Group, Bytes, LastWriteUtc, @{
+                    $plan.Rows | Select-Object Id, Group, Recommendation, Bytes, LastWriteUtc, @{
                         Name = 'Path'
                         Expression = { [regex]::Replace($_.Path, '[\p{C}\p{Zl}\p{Zp}]', '?') }
                     } | Format-Table -AutoSize -Wrap | Out-Host
                     if (-not $WhatIfPreference -and [Environment]::UserInteractive) {
                         $selection = Read-Host 'Numbers to mark for removal review (for example 2,4). Enter keeps all files'
                         try {
-                            $selected = @(Select-StarkDuplicateCandidate -Plan $plan -InputText $selection)
+                            if (-not [string]::IsNullOrWhiteSpace($selection)) {
+                                $selected = @(Get-StarkVerifiedDuplicateSelection -Plan $plan -InputText $selection)
+                            }
                         } catch {
                             Write-Warning $_.Exception.Message
                         }
@@ -55,7 +75,7 @@ switch ($Action) {
                 $report.shortlistedIds = @($selected | ForEach-Object { $_.Id })
                 $report.keptIds = @($plan.Rows | Where-Object { $_.Id -notin $report.shortlistedIds } | ForEach-Object { $_.Id })
                 if ($selected.Count) {
-                    Write-Information "Marked for removal review: $($report.shortlistedIds -join ', '). Kept: $($report.keptIds -join ', '). No duplicates were removed." -InformationAction Continue
+                    Write-Information "Selected for review: $($report.shortlistedIds -join ', '). Kept: $($report.keptIds -join ', ')." -InformationAction Continue
                 }
                 Write-StarkEvent -Run $run -EventName 'duplicate_preview' -Data @{
                     GroupCount = $plan.GroupCount
@@ -65,9 +85,12 @@ switch ($Action) {
             }
         }
         Save-StarkReport -Run $run -Report $report
+        if ($DuplicateRemoval -and $report.shortlistedIds.Count) {
+            Invoke-StarkDuplicateRemoval -Run $run -Plan $plan -InputText $selection -Mode $DuplicateRemoval @actionParameters
+        }
         if ($Action -in 'Optimize','FullCheckup') {
             Write-Information "Report saved to $($run.Directory)" -InformationAction Continue
-            Open-StarkCleanup @actionParameters
+            Open-StarkCleanup -Run $run @actionParameters
         }
         $run
     }
@@ -93,6 +116,39 @@ switch ($Action) {
     }
     'Cleanup' {
         Open-StarkCleanup @actionParameters
+    }
+    { $_ -in 'AppInstall','AppUpdate' } {
+        if (-not $PackageId) { throw 'Specify a single WinGet package using -PackageId.' }
+        $operation = if ($Action -eq 'AppInstall') { 'install' } else { 'upgrade' }
+        Invoke-StarkPackageAction -Operation $operation -PackageId $PackageId -ReportRoot $ReportRoot @actionParameters
+    }
+    'PowerPlan' {
+        if (-not $PowerPlanId -or $PowerPlanId -eq [guid]::Empty) {
+            throw 'Run Maintenance and supply an existing power plan GUID with -PowerPlanId.'
+        }
+        Set-StarkPowerPlan -PlanId $PowerPlanId -ReportRoot $ReportRoot @actionParameters
+    }
+    'Benchmark' {
+        $run = New-StarkRun -Action Benchmark -ReportRoot $ReportRoot -WhatIf:$false -Confirm:$false
+        $result = Measure-StarkWorkload
+        Save-StarkReport -Run $run -Report @{
+            schemaVersion = 1
+            benchmark = $result
+        }
+        Write-Information "Benchmark median: $($result.medianMs) ms. Report: $($run.Directory)" -InformationAction Continue
+        $run
+    }
+    'CompareBenchmark' {
+        if (-not $BaselineReport -or -not $FollowupReport) {
+            throw 'Supply the two diagnostics.json files with -BaselineReport and -FollowupReport.'
+        }
+        $before = Get-Content -LiteralPath $BaselineReport -Raw | ConvertFrom-Json
+        $after = Get-Content -LiteralPath $FollowupReport -Raw | ConvertFrom-Json
+        Compare-StarkWorkload -Before $before.benchmark -After $after.benchmark
+    }
+    'ComponentStore' {
+        if ($ReportRoot) { throw 'Component-store logs use the private default report directory.' }
+        Invoke-StarkComponentStore -ApplyComponentCleanup:$ApplyComponentCleanup @actionParameters
     }
     'Repair' {
         Invoke-StarkRepair -ReportRoot $ReportRoot @actionParameters

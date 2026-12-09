@@ -56,7 +56,7 @@ function Get-StarkDiagnostic {
     }
     [ordered]@{
         schemaVersion = 1
-        toolVersion = '5.0.0-preview.4'
+        toolVersion = '5.0.0-dev'
         generatedUtc = [DateTime]::UtcNow.ToString('o')
         sections = $results
     }

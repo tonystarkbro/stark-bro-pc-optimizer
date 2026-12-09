@@ -18,7 +18,17 @@ function Invoke-StarkRepairCommand {
     $PSNativeCommandUseErrorActionPreference = $false
     Write-StarkEvent -Run $Run -EventName 'repair_tool_started' -Data @{ tool = $Tool }
     try {
-        & $executable @Arguments 2>&1 | Out-File -LiteralPath $log -Encoding utf8 -ErrorAction Stop
+        $stream = [IO.File]::Open($log, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+        try {
+            $writer = [IO.StreamWriter]::new($stream)
+            try {
+                & $executable @Arguments 2>&1 | ForEach-Object { $writer.WriteLine([string]$_) }
+            } finally {
+                $writer.Dispose()
+            }
+        } finally {
+            $stream.Dispose()
+        }
         $code = $LASTEXITCODE
     } catch {
         Write-StarkEvent -Run $Run -EventName 'repair_tool_failed' -Data @{ tool = $Tool }
@@ -32,7 +42,7 @@ function Invoke-StarkApprovedRepair {
     param($Run)
 
     $before = Get-StarkDiagnostic -Run $Run
-    Save-StarkReport -Run $Run -Report $before
+    Save-StarkReport -Run $Run -Report $before -Name 'before-repair'
     $dism = Invoke-StarkRepairCommand -Run $Run -Tool DISM -Arguments @('/Online','/Cleanup-Image','/RestoreHealth')
     $sfc = $null
     if ($dism -eq 0) {
@@ -44,7 +54,7 @@ function Invoke-StarkApprovedRepair {
     $after = Get-StarkDiagnostic -Run $Run
     Save-StarkReport -Run $Run -Report ([ordered]@{
         schemaVersion = 1
-        toolVersion = '5.0.0-preview.4'
+        toolVersion = '5.0.0-dev'
         before = $before
         after = $after
         repair = @{ dismExitCode = $dism; sfcExitCode = $sfc }
@@ -74,4 +84,39 @@ function Invoke-StarkRepair {
 
     $run = New-StarkRun -Action Repair -WhatIf:$false -Confirm:$false
     Invoke-StarkApprovedRepair -Run $run
+}
+
+function Invoke-StarkComponentStore {
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
+    param([switch]$ApplyComponentCleanup)
+
+    if (-not $PSCmdlet.ShouldProcess('Online Windows component store', 'Run DISM analysis')) { return }
+    if (-not (Test-StarkInteractiveAdministrator) -or
+        ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess)) {
+        throw 'Use an interactive, native Windows PowerShell session as administrator.'
+    }
+
+    $analysisRun = New-StarkRun -Action 'ComponentStoreAnalysis' -WhatIf:$false -Confirm:$false
+    $analysisExit = Invoke-StarkRepairCommand -Run $analysisRun -Tool DISM -Arguments @(
+        '/Online', '/Cleanup-Image', '/AnalyzeComponentStore'
+    )
+    Write-Information "DISM analysis log: $(Join-Path $analysisRun.Directory 'DISM.txt')" -InformationAction Continue
+    if ($analysisExit -ne 0) { throw 'DISM analysis failed. Component cleanup was not started.' }
+    $analysisRun
+
+    if (-not $ApplyComponentCleanup -or
+        -not $PSCmdlet.ShouldProcess('Online Windows component store', 'Remove superseded components through DISM')) {
+        return
+    }
+
+    Get-Content -LiteralPath (Join-Path $analysisRun.Directory 'DISM.txt') -ErrorAction Stop | Out-Host
+    if ((Read-Host 'Read the DISM result. Type COMPONENT to approve Windows component cleanup') -cne 'COMPONENT') { return }
+
+    $cleanupRun = New-StarkRun -Action 'ComponentStoreCleanup' -WhatIf:$false -Confirm:$false
+    $cleanupExit = Invoke-StarkRepairCommand -Run $cleanupRun -Tool DISM -Arguments @(
+        '/Online', '/Cleanup-Image', '/StartComponentCleanup'
+    )
+    Write-Information "DISM cleanup log: $(Join-Path $cleanupRun.Directory 'DISM.txt')" -InformationAction Continue
+    if ($cleanupExit -ne 0) { throw 'DISM cleanup returned a nonzero exit code. Check the cleanup log.' }
+    $cleanupRun
 }

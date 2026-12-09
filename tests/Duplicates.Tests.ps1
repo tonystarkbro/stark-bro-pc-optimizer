@@ -20,6 +20,15 @@ Describe 'Duplicate-file review' {
         @($plan.Rows | ForEach-Object { Split-Path $_.Path -Leaf }) | Should -Be @('a.txt','b.dat')
     }
 
+    It 'suggests one keeper without selecting any copies for removal' {
+        [IO.File]::SetLastWriteTimeUtc((Join-Path $nested 'b.dat'), [datetime]::UtcNow.AddDays(-1))
+        $plan = Get-StarkDuplicatePlan -Root $fixture
+        $suggested = @($plan.Rows | Where-Object Recommendation -eq 'Suggested keep')
+        $suggested.Count | Should -Be 1
+        (Split-Path $suggested[0].Path -Leaf) | Should -Be 'b.dat'
+        @(Select-StarkDuplicateCandidate -Plan $plan -InputText '').Count | Should -Be 0
+    }
+
     It 'supports an empty shortlist and never removes a shortlisted file' {
         $plan = Get-StarkDuplicatePlan -Root $fixture
         @(Select-StarkDuplicateCandidate -Plan $plan -InputText '').Count | Should -Be 0
@@ -32,6 +41,55 @@ Describe 'Duplicate-file review' {
         $plan = Get-StarkDuplicatePlan -Root $fixture
         { Select-StarkDuplicateCandidate -Plan $plan -InputText '1,2' } | Should -Throw '*at least one*'
         { Select-StarkDuplicateCandidate -Plan $plan -InputText '99' } | Should -Throw '*displayed file numbers*'
+    }
+
+    It 'rejects a changed keeper even with its timestamp restored' {
+        $plan = Get-StarkDuplicatePlan -Root $fixture
+        $selected = Get-StarkVerifiedDuplicateSelection -Plan $plan -InputText '1'
+        $selected.Id | Should -Be 1
+        $keeper = $plan.Rows[1].Path
+        $timestamp = [IO.File]::GetLastWriteTimeUtc($keeper)
+        [IO.File]::WriteAllText($keeper, 'else data')
+        [IO.File]::SetLastWriteTimeUtc($keeper, $timestamp)
+        { Get-StarkVerifiedDuplicateSelection -Plan $plan -InputText '1' } | Should -Throw '*changed*'
+        [IO.File]::Exists($selected.Path) | Should -BeTrue
+    }
+
+    It 'rejects a shortlist if its folder became a managed workspace' {
+        $plan = Get-StarkDuplicatePlan -Root $fixture
+        [IO.File]::WriteAllText((Join-Path $nested '.git'), 'gitdir: fixture')
+        { Get-StarkVerifiedDuplicateSelection -Plan $plan -InputText '1' } | Should -Throw '*protected workspace*'
+    }
+
+    It 'calls the Recycle Bin operation only after Yes and only for selected copies' {
+        $plan = Get-StarkDuplicatePlan -Root $fixture
+        Mock Write-StarkEvent {} -ModuleName StarkOptimizer
+        Mock Send-StarkFileToRecycleBin {} -ModuleName StarkOptimizer
+        Mock Read-Host { 'No' } -ModuleName StarkOptimizer
+        Invoke-StarkDuplicateRemoval -Run @{} -Plan $plan -InputText '1' -Confirm:$false
+        Should -Invoke Send-StarkFileToRecycleBin -ModuleName StarkOptimizer -Times 0 -Exactly
+        Mock Read-Host { 'Yes' } -ModuleName StarkOptimizer
+        Invoke-StarkDuplicateRemoval -Run @{} -Plan $plan -InputText '1' -WhatIf
+        Should -Invoke Send-StarkFileToRecycleBin -ModuleName StarkOptimizer -Times 0 -Exactly
+        $target = $plan.Rows[0].Path
+        Invoke-StarkDuplicateRemoval -Run @{} -Plan $plan -InputText '1' -Confirm:$false
+        Should -Invoke Send-StarkFileToRecycleBin -ModuleName StarkOptimizer -Times 1 -Exactly -ParameterFilter { $Path -eq $target }
+    }
+
+    It 'requires DELETE for permanent deletion and keeps the unselected copy' {
+        $plan = Get-StarkDuplicatePlan -Root $fixture
+        $target = $plan.Rows[0].Path
+        $keeper = $plan.Rows[1].Path
+        Mock Write-StarkEvent {} -ModuleName StarkOptimizer
+        Mock Read-Host { 'Yes' } -ModuleName StarkOptimizer
+        Invoke-StarkDuplicateRemoval -Run @{} -Plan $plan -InputText '1' -Mode Permanent -Confirm:$false
+        [IO.File]::Exists($target) | Should -BeTrue
+        Mock Read-Host { 'DELETE' } -ModuleName StarkOptimizer
+        Invoke-StarkDuplicateRemoval -Run @{} -Plan $plan -InputText '1' -Mode Permanent -WhatIf
+        [IO.File]::Exists($target) | Should -BeTrue
+        Invoke-StarkDuplicateRemoval -Run @{} -Plan $plan -InputText '1' -Mode Permanent -Confirm:$false
+        [IO.File]::Exists($target) | Should -BeFalse
+        [IO.File]::ReadAllText($keeper) | Should -Be 'same data'
     }
 
     It 'reports when an entry or hashing limit makes the results partial' {

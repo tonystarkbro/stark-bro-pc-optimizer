@@ -1,0 +1,64 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="STARK BRO PC Optimizer" Width="760" Height="525"
+        MinWidth="610" MinHeight="480" WindowStartupLocation="CenterScreen"
+        Background="#111927" Foreground="#F6FAFF" FontFamily="Segoe UI">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="Padding" Value="15,8"/>
+      <Setter Property="Margin" Value="0,10,0,0"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="#111927"/>
+      <Setter Property="Background" Value="#72DFBC"/>
+      <Setter Property="BorderBrush" Value="#72DFBC"/>
+    </Style>
+    <Style TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+  </Window.Resources>
+  <Grid Margin="30">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <StackPanel Margin="0,0,0,22">
+      <TextBlock Text="STARK BRO" FontSize="13" Foreground="#72DFBC" FontWeight="SemiBold"/>
+      <TextBlock Text="PC Optimizer" FontSize="36" FontWeight="SemiBold"/>
+      <TextBlock Text="Windows 11 · V5 development dashboard" FontSize="15" Foreground="#A5B7C9"/>
+    </StackPanel>
+    <UniformGrid Grid.Row="1" Rows="2" Columns="2">
+      <Border Margin="0,0,8,8" Padding="16" Background="#1B283B" CornerRadius="10">
+        <StackPanel>
+          <TextBlock Text="Diagnostics" FontSize="20" FontWeight="SemiBold"/>
+          <TextBlock Text="CPU, RAM, graphics, storage and startup reports." Foreground="#B4C4D3"/>
+          <Button x:Name="ScanButton" Content="Run diagnostics"/>
+        </StackPanel>
+      </Border>
+      <Border Margin="8,0,0,8" Padding="16" Background="#1B283B" CornerRadius="10">
+        <StackPanel>
+          <TextBlock Text="Full checkup" FontSize="20" FontWeight="SemiBold"/>
+          <TextBlock Text="Diagnostics, duplicate review and optional Windows cleanup." Foreground="#B4C4D3"/>
+          <Button x:Name="CheckupButton" Content="Start full checkup"/>
+        </StackPanel>
+      </Border>
+      <Border Margin="0,8,8,0" Padding="16" Background="#1B283B" CornerRadius="10">
+        <StackPanel>
+          <TextBlock Text="Maintenance" FontSize="20" FontWeight="SemiBold"/>
+          <TextBlock Text="View installed Windows power plans and local diagnostics." Foreground="#B4C4D3"/>
+          <Button x:Name="MaintenanceButton" Content="View maintenance report"/>
+        </StackPanel>
+      </Border>
+      <Border Margin="8,8,0,0" Padding="16" Background="#1B283B" CornerRadius="10">
+        <StackPanel>
+          <TextBlock Text="Storage cleanup" FontSize="20" FontWeight="SemiBold"/>
+          <TextBlock Text="Review categories in Windows before removing anything." Foreground="#B4C4D3"/>
+          <Button x:Name="CleanupButton" Content="Review cleanup"/>
+        </StackPanel>
+      </Border>
+    </UniformGrid>
+    <TextBlock Grid.Row="2" x:Name="StatusText" Margin="0,18,0,0" Foreground="#A5B7C9"
+               Text="Actions open in PowerShell, where you can review any approval prompts."/>
+  </Grid>
+</Window>

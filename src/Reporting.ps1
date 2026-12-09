@@ -76,11 +76,39 @@ function Write-StarkEvent {
     }
     $line = ConvertTo-Json -InputObject $record -Compress -Depth 6
     Assert-StarkLocalReportPath -Path $Run.Directory
-    [IO.File]::AppendAllText((Join-Path $Run.Directory 'events.jsonl'), $line + [Environment]::NewLine)
+    $path = Join-Path $Run.Directory 'events.jsonl'
+    if ($EventName -eq 'run_started') {
+        Write-StarkNewReportFile -Path $path -Content ($line + [Environment]::NewLine)
+        return
+    }
+    $attributes = [IO.File]::GetAttributes($path)
+    if ($attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) {
+        throw 'The event log must be a regular file.'
+    }
+    $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+    try {
+        [void]$stream.Seek(0, [IO.SeekOrigin]::End)
+        $bytes = [Text.Encoding]::UTF8.GetBytes($line + [Environment]::NewLine)
+        $stream.Write($bytes, 0, $bytes.Length)
+    } finally {
+        $stream.Dispose()
+    }
+}
+
+function Write-StarkNewReportFile {
+    param([string]$Path, [string]$Content)
+
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Content)
+        $stream.Write($bytes, 0, $bytes.Length)
+    } finally {
+        $stream.Dispose()
+    }
 }
 
 function Save-StarkReport {
-    param($Run, $Report)
+    param($Run, $Report, [ValidateSet('diagnostics','before-repair')][string]$Name = 'diagnostics')
 
     $json = ConvertTo-Json -InputObject $Report -Depth 12
     $encoded = [Net.WebUtility]::HtmlEncode($json)
@@ -95,8 +123,9 @@ function Save-StarkReport {
 </html>
 "@
     Assert-StarkLocalReportPath -Path $Run.Directory
-    [IO.File]::WriteAllText((Join-Path $Run.Directory 'diagnostics.json'), $json)
+    Write-StarkEvent -Run $Run -EventName 'report_write_started' -Data @{ name = $Name }
+    Write-StarkNewReportFile -Path (Join-Path $Run.Directory "$Name.json") -Content $json
     Assert-StarkLocalReportPath -Path $Run.Directory
-    [IO.File]::WriteAllText((Join-Path $Run.Directory 'diagnostics.html'), $html)
-    Write-StarkEvent -Run $Run -EventName 'report_saved'
+    Write-StarkNewReportFile -Path (Join-Path $Run.Directory "$Name.html") -Content $html
+    Write-StarkEvent -Run $Run -EventName 'report_saved' -Data @{ name = $Name }
 }

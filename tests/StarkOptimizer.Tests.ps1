@@ -168,7 +168,14 @@ Describe 'Report serialization' {
         $html.Contains('<script>') | Should -Be $false
         $events = @(Get-Content -LiteralPath (Join-Path $run.Directory 'events.jsonl') |
             ForEach-Object { ConvertFrom-Json -InputObject $_ })
-        $events.Count | Should -Be 2
-        $events[1].event | Should -Be 'report_saved'
+        $events.Count | Should -Be 3
+        $events[1].event | Should -Be 'report_write_started'
+        $events[2].event | Should -Be 'report_saved'
+        $events[2].data.name | Should -Be 'diagnostics'
+        { Save-StarkReport -Run $run -Report @{ sample = 'replacement' } } | Should -Throw
+        $original = Get-Content -LiteralPath (Join-Path $run.Directory 'diagnostics.json') -Raw | ConvertFrom-Json
+        $original.sample | Should -Be '<script>alert(1)</script>'
+        $lastEvent = Get-Content -LiteralPath (Join-Path $run.Directory 'events.jsonl') -Tail 1 | ConvertFrom-Json
+        $lastEvent.event | Should -Be 'report_write_started'
     }
 }
