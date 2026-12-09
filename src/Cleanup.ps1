@@ -50,3 +50,20 @@ function Get-StarkCleanupPlan {
     }
     [pscustomobject]@{ Root = $null; Cutoff = $cutoff; Files = @(); Status = 'User Temp could not be verified.' }
 }
+
+function Open-StarkCleanup {
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
+    param()
+
+    if (-not $PSCmdlet.ShouldProcess('Windows Storage', 'Open Cleanup recommendations')) {
+        return
+    }
+
+    Write-Information 'Windows will show the categories and estimated space. Review only Temporary files. Leave Downloads, Recycle Bin and Previous Windows installation unchecked.' -InformationAction Continue
+    if ((Read-Host 'Open Windows cleanup recommendations? Type Yes or No [No]') -ine 'Yes') {
+        Write-Information 'Cleanup cancelled.' -InformationAction Continue
+        return
+    }
+
+    Start-Process -FilePath 'ms-settings:storagerecommendations' -ErrorAction Stop
+}

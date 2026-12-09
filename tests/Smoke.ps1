@@ -16,7 +16,7 @@ foreach ($file in $files) {
 
 $scan = & $entry -ReportRoot $ReportRoot
 $scanReport = Get-Content -LiteralPath (Join-Path $scan.Directory 'diagnostics.json') -Raw | ConvertFrom-Json
-if ($scanReport.schemaVersion -ne 1 -or $scanReport.toolVersion -ne '3.0.0') {
+if ($scanReport.schemaVersion -ne 1 -or $scanReport.toolVersion -ne '5.0.0-preview.4') {
     throw 'Scan report schema mismatch.'
 }
 foreach ($section in 'Windows','CPU','RAM','TopMemory','TopCPU','GPU','Volumes','PhysicalDisks','Startup') {
@@ -30,11 +30,13 @@ if (-not (Test-Path -LiteralPath (Join-Path $scan.Directory 'diagnostics.html') 
     throw 'Missing HTML report.'
 }
 $preview = & $entry -Action PreviewCleanup -ReportRoot $ReportRoot
-try {
-    & $entry -Action Cleanup -ReportRoot $ReportRoot
-    throw 'Cleanup unexpectedly returned instead of refusing the action.'
-} catch {
-    if ($_.Exception.Message -notlike 'File removal is disabled*') { throw }
+$optimization = & $entry -Action Optimize -WhatIf -ReportRoot $ReportRoot
+if (-not (Test-Path -LiteralPath (Join-Path $optimization.Directory 'diagnostics.html') -PathType Leaf)) {
+    throw 'Optimize WhatIf did not produce the diagnostic report.'
+}
+$cleanupSimulation = & $entry -Action Cleanup -WhatIf
+if ($null -ne $cleanupSimulation) {
+    throw 'Cleanup WhatIf unexpectedly returned a result.'
 }
 $events = @(Get-Content -LiteralPath (Join-Path $preview.Directory 'events.jsonl') |
     ForEach-Object { ConvertFrom-Json -InputObject $_ })
@@ -45,5 +47,4 @@ $repairSimulation = & $entry -Action Repair -WhatIf -ReportRoot $ReportRoot
 if ($null -ne $repairSimulation) {
     throw 'Repair WhatIf unexpectedly returned a repair result.'
 }
-'Scan, reports, cleanup preview, cleanup refusal, and repair WhatIf completed.'
-
+'Scan, reports, cleanup preview, cleanup WhatIf, and repair WhatIf completed.'

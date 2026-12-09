@@ -44,7 +44,7 @@ function Invoke-StarkApprovedRepair {
     $after = Get-StarkDiagnostic -Run $Run
     Save-StarkReport -Run $Run -Report ([ordered]@{
         schemaVersion = 1
-        toolVersion = '3.0.0'
+        toolVersion = '5.0.0-preview.4'
         before = $before
         after = $after
         repair = @{ dismExitCode = $dism; sfcExitCode = $sfc }

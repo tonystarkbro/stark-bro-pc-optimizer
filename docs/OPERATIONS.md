@@ -6,7 +6,7 @@ CPU load is a point-in-time Windows estimate. Top CPU processes are ranked by ac
 
 ## Review cleanup
 
-Preview uses the v1.0 seven-day age cutoff and checks the top level of the verified per-user Temp directory. It lists ordinary .tmp and .temp candidates. The Cleanup action refuses file removal. Live cleanup stays disabled until file identity is bound to the operation and recycle failures leave the original intact.
+Preview uses the v1.0 seven-day age cutoff and checks the top level of the verified per-user Temp directory. It lists ordinary .tmp and .temp candidates. Optimize saves a report before offering the Windows cleanup screen. Cleanup opens the same screen without first running diagnostics. Both require Yes at the prompt. Final category selection and deletion happen in Windows Storage, which also shows the estimated space savings. The local preview is independent of the Windows list.
 
 ## Review Windows repair
 
@@ -22,5 +22,4 @@ Invoke-Pester -Path .\tests -Output Detailed
 Invoke-ScriptAnalyzer -Path . -Recurse
 ```
 
-Live acceptance testing uses a disposable, interactive Windows 11 VM. Verify the preview with synthetic old Temp files. Before enabling a future cleanup implementation, test cancellation, approval, file substitution, recycling and restoration, and verify that recent files, subfolders, and links stay untouched. Test repair cancellation and approval separately. Review the exit codes, transcripts, and before/after reports.
-
+On a disposable Windows 11 test machine, verify that No and WhatIf leave Settings closed. Then verify that Yes opens Cleanup recommendations without removing anything. Use synthetic temporary files to verify category selection, explicit confirmation and the reported space savings. Verify DISM/SFC separately.

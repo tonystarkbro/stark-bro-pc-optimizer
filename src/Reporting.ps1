@@ -89,7 +89,7 @@ function Save-StarkReport {
 <html lang="en"><meta charset="utf-8"><title>STARK BRO PC OPTIMIZER</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>body{font:16px system-ui;margin:2rem;color:#17233c;background:#f3f5f8}pre{padding:1rem;background:white;white-space:pre-wrap;overflow-wrap:anywhere}</style>
-<h1>STARK BRO PC OPTIMIZER v3.0</h1>
+<h1>STARK BRO PC OPTIMIZER v5.0 Preview</h1>
 <p>Local Windows diagnostics. Review before sharing.</p>
 <pre>$encoded</pre>
 </html>

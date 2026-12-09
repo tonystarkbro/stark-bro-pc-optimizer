@@ -33,6 +33,35 @@ Describe 'Cleanup safeguards' {
     }
 }
 
+
+Describe 'Windows cleanup review' {
+    InModuleScope StarkOptimizer {
+        BeforeEach {
+            Mock Start-Process {}
+        }
+
+        It 'does not prompt or open Settings under WhatIf' {
+            Mock Read-Host { throw 'WhatIf must not prompt.' }
+            Open-StarkCleanup -WhatIf
+            Should -Invoke Read-Host -Times 0 -Exactly
+            Should -Invoke Start-Process -Times 0 -Exactly
+        }
+
+        It 'keeps Settings closed when confirmation is declined' {
+            Mock Read-Host { 'No' }
+            Open-StarkCleanup -Confirm:$false
+            Should -Invoke Start-Process -Times 0 -Exactly
+        }
+
+        It 'opens only Cleanup recommendations after explicit approval' {
+            Mock Read-Host { 'Yes' }
+            Open-StarkCleanup -Confirm:$false
+            Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
+                $FilePath -eq 'ms-settings:storagerecommendations'
+            }
+        }
+    }
+}
 Describe 'Public repair and report guards' {
     InModuleScope StarkOptimizer {
         It 'does not dispatch on WhatIf' {
@@ -43,7 +72,7 @@ Describe 'Public repair and report guards' {
 
         It 'requires the typed approval in the exported repair command' {
             Mock Test-StarkInteractiveAdministrator { $true }
-            Mock Read-Host { 'cancel' }
+            Mock Read-Host { 'No' }
             Mock New-StarkRun {}
             Mock Invoke-StarkApprovedRepair {}
             Invoke-StarkRepair -Confirm:$false

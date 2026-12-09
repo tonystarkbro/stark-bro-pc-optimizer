@@ -1,15 +1,11 @@
-# Verification record
+# V5.0 preview verification
 
-Checked 8 December 2026 on a Windows 11 host reporting build 26300. These results refer to the current review build unless stated otherwise.
+- Pester 5.7.1 passed 25 tests. The junction fixture was skipped because Windows denied creating the test link.
+- FullCheckup WhatIf completed using two synthetic matching files. The JSON report showed one duplicate group and an empty shortlist, and both files recorded as kept. An automatic discovery test used two synthetic roots and confirmed cross-root grouping. The run did not launch Windows Settings.
+- Duplicate tests cover same-content files with different extensions, same-size nonmatches, empty selection, keeping one copy, invalid selection, scan limits, and drive-root rejection.
+- Settings confirmation tests use a mock. Neither Windows cleanup nor live DISM/SFC ran. Duplicate deletion and restoration are pending implementation and acceptance testing.
+- Hardware collection inherits the restrictions and coverage limits of the earlier preview. No speed or reclaimed-space claims were measured.
 
-| Check | Result |
-| --- | --- |
-| PowerShell parser | All 8 PowerShell files passed in Windows PowerShell 5.1.26100.10068 and PowerShell 7.6.9. |
-| Windows runtime smoke | Passed in PowerShell 7.6.9 for process queries, HTML/JSON/log creation, cleanup preview, cleanup refusal, and repair WhatIf. Host restrictions blocked hardware CIM queries and the Windows PowerShell 5.1 execution run. Automated permission review rejected the elevated rerun. |
-| Pester 5.7.1 | 11 passed, 0 failed, 1 skipped. Covered preview filtering, absence of a module cleanup writer, typed repair approval via the public command, repair WhatIf and sequencing, UNC and non-directory path rejection, the protected run directory ACL, and report encoding. Windows denied creation of the junction test fixture. Pester's optional TestRegistry was disabled. |
-| PSScriptAnalyzer 1.24.0 | Zero diagnostics with default rules. |
+Three protection tests cover Windows folders and binaries, a custom VirtualBox workspace, a custom Download Organizer library, and a file held open in Windows. These are fixture tests. No personal data or active VM was used.
 
-The earlier build collected all nine diagnostic sections on this host in both PowerShell editions. That result predates the report path and permission changes.
-
-The review build disables file removal. Live recycling, file substitution handling, and restoration require a new implementation and a Windows VM test before enabling cleanup. The revised tool also needs a Windows PowerShell 5.1 runtime test, a real junction rejection test, and an approved live repair run on a disposable VM. Public release remains pending.
-
+Preview 4: protected-folder and Git checkout tests passed. FullCheckup -WhatIf produced an HTML/JSON report while excluding the provided protected fixture. All ten PowerShell files parsed in Windows PowerShell 5.1. PSScriptAnalyzer reported zero diagnostics. This run made no personal file changes.
