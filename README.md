@@ -1,4 +1,6 @@
-# STARK BRO PC OPTIMIZER v5.0 Preview 4
+# STARK BRO PC OPTIMIZER v5.0 Preview 5
+
+[Download Preview 5 and see the release notes](https://github.com/tonystarkbro/stark-bro-pc-optimizer/releases/tag/v5.0.0-preview.5).
 
 Scan Windows 11, review duplicate files, and decide whether to open Windows cleanup. Start in an extracted folder using PowerShell 5.1 or 7.
 
@@ -20,7 +22,7 @@ ProtectFolder applies to the duplicate scanner. Review categories separately in 
 
 The main path runs with standard user permissions. Benchmark runs are optional and should use the same laptop, PowerShell version, power setting, and similar background workload.
 
-~~~mermaid
+```mermaid
 flowchart TD
     Start["Open STARK BRO PC Optimizer"] --> Mode{"Choose a mode"}
     Mode -->|Benchmark| Before["Save baseline timing"]
@@ -30,16 +32,21 @@ flowchart TD
     Full --> Review["Find matching file contents on fixed drives"]
     Review --> Protect["Skip protected, linked and in-use files"]
     Protect --> Pick["Show duplicate groups and suggest a copy to keep"]
-    Pick --> Report["Save HTML and JSON reports. Keep any shortlist for review"]
+    Pick --> Report["Save local HTML and JSON reports"]
     Report --> Scope{"FullCheckup mode?"}
     Scope -->|No| Done["Finish"]
-    Scope -->|Yes| Approval{"Open Windows Cleanup?"}
+    Scope -->|Yes| Choice{"Remove selected duplicates?"}
+    Choice -->|Review only| Approval{"Open Windows Cleanup?"}
+    Choice -->|Recycle and Yes| Recycle["Recheck copies and send selected files to Recycle Bin"]
+    Choice -->|Permanent and DELETE| Permanent["Recheck copies and permanently delete selected files"]
+    Recycle --> Approval
+    Permanent --> Approval
     Approval -->|No or Enter| Done
     Approval -->|Yes| Windows["Choose categories and confirm in Windows Settings"]
     Windows --> Measure["Optionally measure the change in free disk space"]
     Measure --> Done
     Done -. "If you saved a baseline" .-> After["Run the same benchmark again and compare both reports"]
-~~~
+```
 
 The duplicate shortlist is saved for review. To remove selected copies, specify the folder and choose one of the following commands:
 
@@ -66,9 +73,9 @@ Reports and logs are stored locally under `%LOCALAPPDATA%\StarkBroOptimizer\Runs
 
 ## Development build maintenance inventory
 
-Run StarkOptimizer.ps1 with -Action Maintenance to add the active and available Windows power plans to the local report. Add -IncludeAppUpdates if you want to query WinGet for available upgrades. WinGet may contact its configured sources to list them. This path does not install updates or change power plans. WhatIf suppresses the WinGet query. This work is in the development sources and is not included in the existing Preview 4 package.
+Run StarkOptimizer.ps1 with -Action Maintenance to add the active and available Windows power plans to the local report. Add -IncludeAppUpdates if you want to query WinGet for available upgrades. WinGet may contact its configured sources to list them. This path does not install updates or change power plans. WhatIf suppresses the WinGet query.
 
-## Development actions added after Preview 4
+## Optional maintenance actions
 
 | Action | Behavior |
 | --- | --- |
