@@ -1,130 +1,143 @@
-# STARK BRO PC OPTIMIZER v5.0 Preview 5
+# STARK BRO PC Optimizer · Temp Cleanup Preview
 
-**[Copy and run / কপি করে চালান](COPY-AND-RUN.md)** — PowerShell-এ কোড পেস্ট করে পুরোনো Temp ফাইল দেখুন, বাছাই করুন এবং ক্লিনআপের আগে-পরে ফল দেখুন।
+Review older temporary files on Windows before sending selected items to the Recycle Bin. Windows PowerShell-এ কোডটি চালিয়ে আগে ফাইলের নাম ও সাইজ দেখুন, তারপর কী সরাবেন ঠিক করুন।
 
-## Quick start / দ্রুত শুরু
+## Copy and run
 
-**English** • Start with Scan for a local HTML/JSON report. FullCheckup adds duplicate-file review. Cleanup opens Windows Settings so you can choose what to remove.
+1. **এই README-র নিচের PowerShell বক্সের Copy বাটন চাপুন।** Start মেনু থেকে **Windows PowerShell** খুলে পুরো কোডটি পেস্ট করুন, তারপর **Enter** চাপুন। ZIP বা আলাদা ফাইল লাগবে না।
+2. **তালিকা থেকে বাছুন।** উদাহরণ হিসেবে `1,3` লিখলে ওই দুই নম্বর ফাইল বাছাই হবে। শুধু তালিকা দেখতে চাইলে খালি **Enter** চাপুন। Windows-এর অন্য ক্যাশ ক্যাটাগরি দেখতে **S** লিখুন। তালিকা খালি হলে Settings খোলার প্রশ্নে **y** দিতে পারেন।
+3. **বাছাই করা নামগুলো আবার পড়ুন।** Recycle Bin-এ পাঠাতে `RECYCLE` লিখুন। Windows যদি নিশ্চিত করতে বলে, বার্তাটি পড়ে সিদ্ধান্ত নিন। Windows স্থায়ীভাবে মোছার কথা বললে **Cancel** চাপুন। খালি **Enter** দিলে স্ক্রিপ্ট এখানেই থেমে যাবে।
 
-**বাংলা** • প্রথমে Scan চালিয়ে পিসির রিপোর্ট দেখুন। FullCheckup একই কনটেন্টের ফাইল খুঁজে দেয়। Cleanup অনুমতি নিয়ে Windows Settings খুলবে, সেখানে আপনিই কী পরিষ্কার করবেন বাছবেন।
-
-1. [Download Preview 5 for Windows 11](https://github.com/tonystarkbro/stark-bro-pc-optimizer/releases/download/v5.0.0-preview.5/stark-bro-pc-optimizer-v5.0.0-preview.5.zip). ZIP-এ **Extract All** চাপুন।
-2. Open the extracted folder containing `StarkOptimizer.ps1` and `src`. File Explorer-এর ঠিকানার বারে `powershell.exe` লিখে Enter চাপুন।
-3. Copy and run the first command below. পরে আবার ব্যবহার করতে একই ফোল্ডার থেকেই PowerShell খুলুন। একই ZIP আবার ডাউনলোড করতে হবে না।
+**What it scans / কী দেখে।** বর্তমান ব্যবহারকারীর লোকাল Temp ফোল্ডারের সরাসরি ভেতরে সাত দিনের বেশি পুরোনো সর্বোচ্চ ৫০টি `.tmp` ও `.temp` ফাইল। সাবফোল্ডার স্ক্যানের বাইরে।
 
 ```powershell
-.\StarkOptimizer.ps1 -Action Scan
+& {
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+        throw 'This cleanup requires Windows PowerShell or PowerShell on Windows.'
+    }
+
+    $local = [Environment]::GetFolderPath('LocalApplicationData')
+    if (-not $local) { throw 'Local AppData is unavailable.' }
+    $root = [IO.Path]::GetFullPath((Join-Path $local 'Temp'))
+    $cutoff = [datetime]::UtcNow.AddDays(-7)
+    $excluded = [IO.FileAttributes]'Directory, ReparsePoint, System, Hidden, ReadOnly, Offline'
+
+    function Assert-QuickCleanupRoot {
+        $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($root))
+        if ($drive.DriveType -ne [IO.DriveType]::Fixed) { throw 'Temp must be on a fixed drive.' }
+        for ($folder = [IO.DirectoryInfo]::new($root); $folder; $folder = $folder.Parent) {
+            $attributes = [IO.File]::GetAttributes($folder.FullName)
+            if (($attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                -not ($attributes -band [IO.FileAttributes]::Directory)) {
+                throw 'Temp path contains a linked or invalid folder.'
+            }
+        }
+    }
+
+    function Test-QuickCleanupFile {
+        param([IO.FileInfo]$File)
+        $File.Refresh()
+        $File.Exists -and $File.DirectoryName -eq $root -and
+            $File.Extension -in '.tmp', '.temp' -and $File.LastWriteTimeUtc -lt $cutoff -and
+            -not ($File.Attributes -band $excluded)
+    }
+
+    Assert-QuickCleanupRoot
+    $files = @(Get-ChildItem -LiteralPath $root -File -ErrorAction Stop |
+        Where-Object { Test-QuickCleanupFile $_ } |
+        Sort-Object Length -Descending |
+        Select-Object -First 50)
+    if (-not $files.Count) {
+        'No matching temporary files. Nothing removed.'
+        if ((Read-Host 'Open Windows Storage settings to review more categories? [y/N]') -eq 'y') {
+            Start-Process 'ms-settings:storagesense'
+        }
+        return
+    }
+
+    $rows = for ($i = 0; $i -lt $files.Count; $i++) {
+        [pscustomobject]@{ Number = $i + 1; Bytes = $files[$i].Length; File = $files[$i].Name }
+    }
+    ''
+    'STARK BRO PC OPTIMIZER | Temporary file review'
+    '======================================='
+    'পর্যালোচনা / Review'
+    "লোকাল Temp / Local Temp: $root"
+    $rows | Format-Table -AutoSize | Out-Host
+    $choice = Read-Host 'ফাইলের নম্বর দিন (যেমন 1,3) / Select files. S = Storage, Enter = Cancel'
+    if ($choice -eq 'S') {
+        Start-Process 'ms-settings:storagesense'
+        return
+    }
+    if ([string]::IsNullOrWhiteSpace($choice)) { 'Cancelled. Nothing removed.'; return }
+    if ($choice -notmatch '^\s*\d{1,2}(\s*,\s*\d{1,2})*\s*$') {
+        'Invalid selection. Nothing removed.'; return
+    }
+    $numbers = @($choice.Split(',') | ForEach-Object { [int]$_ } | Sort-Object -Unique)
+    if (@($numbers | Where-Object { $_ -lt 1 -or $_ -gt $files.Count }).Count) {
+        'Invalid selection. Nothing removed.'; return
+    }
+    $rows | Where-Object Number -in $numbers | Format-Table -AutoSize | Out-Host
+    if ((Read-Host 'Recycle Bin-এ পাঠাতে RECYCLE লিখুন / Type RECYCLE to confirm') -cne 'RECYCLE') {
+        'Cancelled. Nothing removed.'; return
+    }
+
+    if (-not ('Microsoft.VisualBasic.FileIO.FileSystem' -as [type])) {
+        Add-Type -AssemblyName Microsoft.VisualBasic -ErrorAction Stop
+    }
+
+    $driveRoot = [IO.Path]::GetPathRoot($root)
+    $before = [IO.DriveInfo]::new($driveRoot).AvailableFreeSpace
+    $removed = 0
+    $removedBytes = 0L
+    foreach ($number in $numbers) {
+        $original = $files[$number - 1]
+        try {
+            Assert-QuickCleanupRoot
+            $current = Get-Item -LiteralPath $original.FullName -Force -ErrorAction Stop
+            if ($current -isnot [IO.FileInfo] -or -not (Test-QuickCleanupFile $current) -or
+                $current.Length -ne $original.Length -or
+                $current.LastWriteTimeUtc -ne $original.LastWriteTimeUtc -or
+                $current.CreationTimeUtc -ne $original.CreationTimeUtc) {
+                Write-Warning "Skipped file $number because it changed."
+                continue
+            }
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(
+                $current.FullName,
+                [Microsoft.VisualBasic.FileIO.UIOption]::AllDialogs,
+                [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin,
+                [Microsoft.VisualBasic.FileIO.UICancelOption]::ThrowException
+            )
+            $removed++
+            $removedBytes += $original.Length
+        } catch {
+            Write-Warning "Skipped file ${number}: $($_.Exception.Message)"
+        }
+    }
+    $after = [IO.DriveInfo]::new($driveRoot).AvailableFreeSpace
+    ''
+    "পরিষ্কারের ফল / Cleanup summary ($driveRoot)"
+    $metrics = [ordered]@{
+        'আগে খালি / Free before' = '{0:N2} GiB' -f ($before / 1GB)
+        'পরে খালি / Free after' = '{0:N2} GiB' -f ($after / 1GB)
+        'পরিবর্তন / Observed change' = '{0:+0.00;-0.00;0.00} MiB' -f (($after - $before) / 1MB)
+        'বাছাই / Selected' = $numbers.Count
+        'Recycle Bin-এ পাঠানো / Recycled' = $removed
+        'সরানো হয়নি / Skipped' = $numbers.Count - $removed
+        'Recycle Bin-এ পাঠানো ফাইলের সাইজ / File sizes' = '{0:N0} bytes ({1:N2} MiB)' -f $removedBytes, ($removedBytes / 1MB)
+    }
+    foreach ($metric in $metrics.GetEnumerator()) {
+        '{0,-43} {1}' -f $metric.Key, $metric.Value
+    }
+    'Recycle Bin-এ ফাইল থাকলে ডিস্কের জায়গা সঙ্গে সঙ্গে খালি নাও হতে পারে। / Recycled files may still take up disk space.'
+}
 ```
+## ফলাফল / Cleanup summary
 
-To review cleanup options / ক্লিনআপের তালিকা খুলতে:
+**Free before** ও **Free after** দেখায় একই ড্রাইভে আগে ও পরে কতটা জায়গা খালি ছিল। **Selected**, **Recycled** ও **Skipped** থেকে বুঝবেন কতটি বেছেছিলেন, কতটি Recycle Bin-এ পাঠানো হয়েছে আর কতটি বাদ গেছে। Recycle Bin-এ ফাইল থাকলে ডিস্কের জায়গা সঙ্গে সঙ্গে খালি নাও হতে পারে।
 
-```powershell
-.\StarkOptimizer.ps1 -Action Cleanup
-```
+Windows Run-এ `%temp%` লিখলে Explorer-এ হাতে ফাইল বাছতে হয়। এই স্ক্রিপ্ট পুরোনো ফাইলগুলো নম্বর ও সাইজসহ একসঙ্গে দেখায়। Windows Update cache, Thumbnails বা অন্য ক্যাটাগরির জন্য **Settings → System → Storage → Temporary files** ব্যবহার করুন।
 
-**Compatibility / সামঞ্জস্য** • Published Preview 5 targets Windows 11. Windows 10 compatibility is under test. প্রকাশিত ZIP-টি Windows 11-এর প্রিভিউ। Windows 10-এর পরীক্ষা চলছে।
+CPU, RAM, GPU ও স্টোরেজ রিপোর্ট, ডুপ্লিকেট যাচাই এবং ড্যাশবোর্ডের জন্য পূর্ণ Windows 11 সংস্করণ দেখুন। [Full Optimizer Preview](https://github.com/tonystarkbro/stark-bro-pc-optimizer/releases/tag/v5.0.0-preview.5)
 
-
-[Download Preview 5 and see the release notes](https://github.com/tonystarkbro/stark-bro-pc-optimizer/releases/tag/v5.0.0-preview.5).
-
-Scan Windows 11, review duplicate files, and decide whether to open Windows cleanup. Start in an extracted folder using PowerShell 5.1 or 7.
-
-```powershell
-.\StarkOptimizer.ps1 -Action FullCheckup
-```
-
-FullCheckup discovers fixed local drives automatically and compares matches across them. The report lists CPU, RAM, GPU, storage and startup information, plus a count of eligible per-user temporary files. Duplicate matches are grouped by size and SHA-256. All copies start as kept. Enter comma-separated numbers to mark copies for removal review. The report records both kept and shortlisted files. Each group must keep at least one entry unselected. The duplicate shortlist is saved for review. The default run leaves the files in place.
-
-The scan skips Windows and application directories, linked folders, offline items and protected attributes. Inaccessible and in-use files are skipped. The scanner also skips recognized VirtualBox and Download Organizer workspaces, virtual disks, and system executable files. A recognized workspace can be identified by its VM configuration or Organizer state files. Applications with custom folders may leave no such marker. Git checkouts and worktrees are skipped. To keep another existing folder and its descendants out of duplicate scanning, pass ProtectFolder:
-
-~~~powershell
-.\StarkOptimizer.ps1 -Action FullCheckup -ProtectFolder 'D:\My VM Files','D:\My Organizer Inbox'
-~~~
-
-ProtectFolder applies to the duplicate scanner. Review categories separately in Windows Cleanup recommendations. The Windows cleanup screen decides which files it shows and removes. The default limits are 250,000 entries and 100 GiB of candidate data to hash. If a limit is hit, the report marks the list as partial. Use DuplicateMaxEntries or DuplicateMaxHashGiB to raise a limit. Archive or backup copies can have identical contents and still deserve to be kept. The report uses file sizes and does not estimate space recovery from hard links.
-
-## How it works
-
-The main path runs with standard user permissions. Benchmark runs are optional and should use the same laptop, PowerShell version, power setting, and similar background workload.
-
-```mermaid
-flowchart TD
-    Start["Open STARK BRO PC Optimizer"] --> Mode{"Choose a mode"}
-    Mode -->|Benchmark| Before["Save baseline timing"]
-    Before --> Full
-    Mode -->|FullCheckup| Full["Read Windows diagnostics and Temp totals"]
-    Mode -->|Scan only| Scan["Read diagnostics"] --> Report
-    Full --> Review["Find matching file contents on fixed drives"]
-    Review --> Protect["Skip protected, linked and in-use files"]
-    Protect --> Pick["Show duplicate groups and suggest a copy to keep"]
-    Pick --> Report["Save local HTML and JSON reports"]
-    Report --> Scope{"FullCheckup mode?"}
-    Scope -->|No| Done["Finish"]
-    Scope -->|Yes| Choice{"Remove selected duplicates?"}
-    Choice -->|Review only| Approval{"Open Windows Cleanup?"}
-    Choice -->|Recycle and Yes| Recycle["Recheck copies and send selected files to Recycle Bin"]
-    Choice -->|Permanent and DELETE| Permanent["Recheck copies and permanently delete selected files"]
-    Recycle --> Approval
-    Permanent --> Approval
-    Approval -->|No or Enter| Done
-    Approval -->|Yes| Windows["Choose categories and confirm in Windows Settings"]
-    Windows --> Measure["Optionally measure the change in free disk space"]
-    Measure --> Done
-    Done -. "If you saved a baseline" .-> After["Run the same benchmark again and compare both reports"]
-```
-
-The duplicate shortlist is saved for review. To remove selected copies, specify the folder and choose one of the following commands:
-
-~~~powershell
-.\StarkOptimizer.ps1 -Action FullCheckup -DuplicateRoot 'C:\Path\To\Review' -DuplicateRemoval Recycle
-.\StarkOptimizer.ps1 -Action FullCheckup -DuplicateRoot 'C:\Path\To\Review' -DuplicateRemoval Permanent
-~~~
-
-Review the exact paths. Enter **Yes** for Recycle or **DELETE** for Permanent. Enter **No** or leave the answer blank to cancel. Recycle mode requires a Windows Explorer desktop session and PowerShell running in STA. If necessary, reopen PowerShell with `pwsh -STA` or `powershell.exe -STA`. Windows must confirm each recycled item before the script records success. To recover a recycled file, open the Windows Recycle Bin and choose **Restore**. Permanent mode bypasses the Recycle Bin. The report records the shortlist and the event log tracks the chosen operation.
-
-## Cleanup and reports
-
-After saving the HTML and JSON reports, the tool asks whether to open Windows Cleanup recommendations. Enter **Yes** to open it or **No** to stop. In Windows, select the Temporary files categories you intend to clean and confirm with **Clean up**. Keep Downloads, Recycle Bin and Previous Windows installation unchecked if you intend to retain them. Windows controls the options and deletion. [Microsoft cleanup guide](https://support.microsoft.com/en-us/windows/experience/storage-filemanagement/free-up-drive-space-in-windows)
-
-To limit a preview to one folder, use DuplicateRoot. This example avoids prompts and the cleanup launch:
-
-```powershell
-.\StarkOptimizer.ps1 -Action FullCheckup -DuplicateRoot 'C:\Path\To\TestFiles' -WhatIf
-```
-
-Reports and logs are stored locally under `%LOCALAPPDATA%\StarkBroOptimizer\Runs` by default. They can include private file paths and process names. `Scan` runs diagnostics only. `PreviewCleanup` lists eligible per-user temporary files. `Repair` remains a separate administrator action with typed approval.
-
-[Operations guide](docs/OPERATIONS.md) · [Verification](docs/VERIFICATION.md) · [Changelog](CHANGELOG.md)
-
-## Development build maintenance inventory
-
-Run StarkOptimizer.ps1 with -Action Maintenance to add the active and available Windows power plans to the local report. Add -IncludeAppUpdates if you want to query WinGet for available upgrades. WinGet may contact its configured sources to list them. This path does not install updates or change power plans. WhatIf suppresses the WinGet query.
-
-## Optional maintenance actions
-
-| Action | Behavior |
-| --- | --- |
-| AppInstall and AppUpdate | Use PackageId to select one exact WinGet package. The tool asks for APP and logs the exit code. |
-| PowerPlan | Supply an existing GUID with PowerPlanId. The tool asks for POWER, records the previous GUID before applying, and checks the active plan afterwards. To go back, select the saved previous GUID using the same action. |
-| ComponentStore | Native administrator PowerShell is required. The default action logs DISM analysis. ApplyComponentCleanup adds a separate COMPONENT prompt after successful analysis. It never uses ResetBase. |
-| Optimize and FullCheckup | After opening Windows Cleanup, MEASURE records the observed change in available disk space in events.jsonl. Other applications can affect the measurements. |
-
-JSON and HTML reports are created once per name in each run directory. For Repair, `before-repair.json` and `before-repair.html` preserve the baseline. The final diagnostics pair includes the before and after results. In `events.jsonl`, a `report_write_started` event without a subsequent `report_saved` event for that name indicates an incomplete write.
-| Dashboard | Run Show-StarkDashboard.ps1 in Windows PowerShell with STA. Its buttons start PowerShell with the selected workflow. Approval remains in the engine. |
-
-Use WhatIf when reviewing an action with side effects. These development additions still require live acceptance tests on a designated Windows 11 machine. Scheduled power switching and broad app removal are outside this preview.
-
-## Compare before and after
-
-Run the benchmark before and after maintenance using the same PowerShell version, power setting, and similar background workload:
-
-~~~powershell
-.\StarkOptimizer.ps1 -Action Benchmark
-.\StarkOptimizer.ps1 -Action CompareBenchmark -BaselineReport 'C:\Path\To\Before\diagnostics.json' -FollowupReport 'C:\Path\To\After\diagnostics.json'
-~~~
-
-The benchmark reports the median of five runs of a fixed in-memory SHA-256 workload. A positive time reduction means that workload finished sooner. It does not measure overall laptop, gaming, or disk performance. Benchmark reports identify the local machine and are stored locally.
-
-Duplicate groups suggest keeping the oldest last-modified copy, using the path as a tie-breaker. This is a review hint. A timestamp does not establish which copy is original or important. All files remain kept unless explicitly shortlisted. Shortlisting still does not remove anything.
-
-Before saving a shortlist, FullCheckup checks the selected copies and one remaining copy per group against their scan fingerprints. If a checked file changed, became unavailable, or is now in a protected workspace, rerun the scan. Partial scans can show matches and require a completed scan for shortlisting. The local report includes the fingerprints.
+[MIT License](LICENSE)
