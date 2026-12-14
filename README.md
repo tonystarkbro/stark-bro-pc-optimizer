@@ -1,5 +1,28 @@
 # STARK BRO PC OPTIMIZER v5.0 Preview 5
 
+## Quick start / দ্রুত শুরু
+
+**English** • Start with Scan for a local HTML/JSON report. FullCheckup adds duplicate-file review. Cleanup opens Windows Settings so you can choose what to remove.
+
+**বাংলা** • প্রথমে Scan চালিয়ে পিসির রিপোর্ট দেখুন। FullCheckup একই কনটেন্টের ফাইল খুঁজে দেয়। Cleanup অনুমতি নিয়ে Windows Settings খুলবে, সেখানে আপনিই কী পরিষ্কার করবেন বাছবেন।
+
+1. [Download Preview 5 for Windows 11](https://github.com/tonystarkbro/stark-bro-pc-optimizer/releases/download/v5.0.0-preview.5/stark-bro-pc-optimizer-v5.0.0-preview.5.zip). ZIP-এ **Extract All** চাপুন।
+2. Open the extracted folder containing `StarkOptimizer.ps1` and `src`. File Explorer-এর ঠিকানার বারে `powershell.exe` লিখে Enter চাপুন।
+3. Copy and run the first command below. পরে আবার ব্যবহার করতে একই ফোল্ডার থেকেই PowerShell খুলুন। একই ZIP আবার ডাউনলোড করতে হবে না।
+
+```powershell
+.\StarkOptimizer.ps1 -Action Scan
+```
+
+To review cleanup options / ক্লিনআপের তালিকা খুলতে:
+
+```powershell
+.\StarkOptimizer.ps1 -Action Cleanup
+```
+
+**Compatibility / সামঞ্জস্য** • Published Preview 5 targets Windows 11. Windows 10 compatibility is under test. প্রকাশিত ZIP-টি Windows 11-এর প্রিভিউ। Windows 10-এর পরীক্ষা চলছে।
+
+
 [Download Preview 5 and see the release notes](https://github.com/tonystarkbro/stark-bro-pc-optimizer/releases/tag/v5.0.0-preview.5).
 
 Scan Windows 11, review duplicate files, and decide whether to open Windows cleanup. Start in an extracted folder using PowerShell 5.1 or 7.
