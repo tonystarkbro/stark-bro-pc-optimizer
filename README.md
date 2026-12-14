@@ -1,14 +1,14 @@
 # STARK BRO PC Optimizer · Temp Cleanup Preview
 
-Review older temporary files on Windows before sending selected items to the Recycle Bin. Windows PowerShell-এ কোডটি চালিয়ে আগে ফাইলের নাম ও সাইজ দেখুন, তারপর কী সরাবেন ঠিক করুন।
+পুরোনো Temp ফাইলের নাম ও সাইজ PowerShell-এ দেখুন। ক্লিনআপ করতে চাইলে সেখান থেকেই Windows Storage খুলতে পারবেন। Review old temporary files in PowerShell, then open Windows Storage if you want to clean up.
 
 ## Copy and run
 
-1. **এই README-র নিচের PowerShell বক্সের Copy বাটন চাপুন।** Start মেনু থেকে **Windows PowerShell** খুলে পুরো কোডটি পেস্ট করুন, তারপর **Enter** চাপুন। ZIP বা আলাদা ফাইল লাগবে না।
-2. **তালিকা থেকে বাছুন।** উদাহরণ হিসেবে `1,3` লিখলে ওই দুই নম্বর ফাইল বাছাই হবে। শুধু তালিকা দেখতে চাইলে খালি **Enter** চাপুন। Windows-এর অন্য ক্যাশ ক্যাটাগরি দেখতে **S** লিখুন। তালিকা খালি হলে Settings খোলার প্রশ্নে **y** দিতে পারেন।
-3. **বাছাই করা নামগুলো আবার পড়ুন।** Recycle Bin-এ পাঠাতে `RECYCLE` লিখুন। Windows যদি নিশ্চিত করতে বলে, বার্তাটি পড়ে সিদ্ধান্ত নিন। Windows স্থায়ীভাবে মোছার কথা বললে **Cancel** চাপুন। খালি **Enter** দিলে স্ক্রিপ্ট এখানেই থেমে যাবে।
+1. নিচের PowerShell বক্সের **Copy** বাটন চাপুন। Start মেনু থেকে **Windows PowerShell** খুলে কোড পেস্ট করুন, তারপর **Enter** চাপুন।
+2. তালিকা থেকে ফাইলের নম্বর লিখুন, যেমন **1,3** বা **১,৩**। বাছাই করা ফাইলের পুরো নাম ও মোট সাইজ দেখাবে। খালি **Enter** দিলে বন্ধ হবে।
+3. Windows Storage খুলতে **S** লিখুন। বাছাইয়ের পর বা তালিকা খালি থাকলে Settings খোলার প্রশ্নে **y** লিখুন। Settings-এ গিয়ে কী পরিষ্কার করবেন, নিজে বেছে নিন।
 
-**What it scans / কী দেখে।** বর্তমান ব্যবহারকারীর লোকাল Temp ফোল্ডারের সরাসরি ভেতরে সাত দিনের বেশি পুরোনো সর্বোচ্চ ৫০টি `.tmp` ও `.temp` ফাইল। সাবফোল্ডার স্ক্যানের বাইরে।
+বর্তমান ব্যবহারকারীর লোকাল Temp ফোল্ডারের সরাসরি ভেতরে সাত দিনের বেশি পুরোনো সর্বোচ্চ ৫০টি `.tmp` ও `.temp` ফাইল দেখানো হয়। এই Preview শুধু তালিকা দেখায়। বাছাই করা ফাইলের মোট সাইজ হলো ওই ফাইলগুলোর সাইজের যোগফল।
 
 ```powershell
 & {
@@ -70,74 +70,33 @@ Review older temporary files on Windows before sending selected items to the Rec
         return
     }
     if ([string]::IsNullOrWhiteSpace($choice)) { 'Cancelled. Nothing removed.'; return }
-    if ($choice -notmatch '^\s*\d{1,2}(\s*,\s*\d{1,2})*\s*$') {
+    for ($digit = 0; $digit -lt 10; $digit++) {
+        $choice = $choice.Replace([char](0x09E6 + $digit), [char](0x30 + $digit))
+    }
+    if ($choice -notmatch '^\s*[0-9]{1,2}(\s*,\s*[0-9]{1,2})*\s*$') {
         'Invalid selection. Nothing removed.'; return
     }
     $numbers = @($choice.Split(',') | ForEach-Object { [int]$_ } | Sort-Object -Unique)
     if (@($numbers | Where-Object { $_ -lt 1 -or $_ -gt $files.Count }).Count) {
         'Invalid selection. Nothing removed.'; return
     }
-    $rows | Where-Object Number -in $numbers | Format-Table -AutoSize | Out-Host
-    if ((Read-Host 'Recycle Bin-এ পাঠাতে RECYCLE লিখুন / Type RECYCLE to confirm') -cne 'RECYCLE') {
-        'Cancelled. Nothing removed.'; return
-    }
-
-    if (-not ('Microsoft.VisualBasic.FileIO.FileSystem' -as [type])) {
-        Add-Type -AssemblyName Microsoft.VisualBasic -ErrorAction Stop
-    }
-
-    $driveRoot = [IO.Path]::GetPathRoot($root)
-    $before = [IO.DriveInfo]::new($driveRoot).AvailableFreeSpace
-    $removed = 0
-    $removedBytes = 0L
-    foreach ($number in $numbers) {
-        $original = $files[$number - 1]
-        try {
-            Assert-QuickCleanupRoot
-            $current = Get-Item -LiteralPath $original.FullName -Force -ErrorAction Stop
-            if ($current -isnot [IO.FileInfo] -or -not (Test-QuickCleanupFile $current) -or
-                $current.Length -ne $original.Length -or
-                $current.LastWriteTimeUtc -ne $original.LastWriteTimeUtc -or
-                $current.CreationTimeUtc -ne $original.CreationTimeUtc) {
-                Write-Warning "Skipped file $number because it changed."
-                continue
-            }
-            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(
-                $current.FullName,
-                [Microsoft.VisualBasic.FileIO.UIOption]::AllDialogs,
-                [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin,
-                [Microsoft.VisualBasic.FileIO.UICancelOption]::ThrowException
-            )
-            $removed++
-            $removedBytes += $original.Length
-        } catch {
-            Write-Warning "Skipped file ${number}: $($_.Exception.Message)"
-        }
-    }
-    $after = [IO.DriveInfo]::new($driveRoot).AvailableFreeSpace
     ''
-    "পরিষ্কারের ফল / Cleanup summary ($driveRoot)"
-    $metrics = [ordered]@{
-        'আগে খালি / Free before' = '{0:N2} GiB' -f ($before / 1GB)
-        'পরে খালি / Free after' = '{0:N2} GiB' -f ($after / 1GB)
-        'পরিবর্তন / Observed change' = '{0:+0.00;-0.00;0.00} MiB' -f (($after - $before) / 1MB)
-        'বাছাই / Selected' = $numbers.Count
-        'Recycle Bin-এ পাঠানো / Recycled' = $removed
-        'সরানো হয়নি / Skipped' = $numbers.Count - $removed
-        'Recycle Bin-এ পাঠানো ফাইলের সাইজ / File sizes' = '{0:N0} bytes ({1:N2} MiB)' -f $removedBytes, ($removedBytes / 1MB)
+    'বাছাই করা ফাইল / Selected files'
+    $selected = @($rows | Where-Object Number -in $numbers)
+    foreach ($item in $selected) {
+        '[{0}] {1} ({2:N0} bytes)' -f $item.Number, $item.File, $item.Bytes
     }
-    foreach ($metric in $metrics.GetEnumerator()) {
-        '{0,-43} {1}' -f $metric.Key, $metric.Value
+    $total = ($selected | Measure-Object -Property Bytes -Sum).Sum
+    'বাছাই করা ফাইলের মোট সাইজ / Selected size: {0:N2} MiB' -f ($total / 1MB)
+    'কোনো ফাইল সরানো হয়নি। / No files were removed.'
+    if ((Read-Host 'Windows Storage খুলবেন? / Open Windows Storage? [y/N]') -eq 'y') {
+        Start-Process 'ms-settings:storagesense'
     }
-    'Recycle Bin-এ ফাইল থাকলে ডিস্কের জায়গা সঙ্গে সঙ্গে খালি নাও হতে পারে। / Recycled files may still take up disk space.'
 }
 ```
-## ফলাফল / Cleanup summary
 
-**Free before** ও **Free after** দেখায় একই ড্রাইভে আগে ও পরে কতটা জায়গা খালি ছিল। **Selected**, **Recycled** ও **Skipped** থেকে বুঝবেন কতটি বেছেছিলেন, কতটি Recycle Bin-এ পাঠানো হয়েছে আর কতটি বাদ গেছে। Recycle Bin-এ ফাইল থাকলে ডিস্কের জায়গা সঙ্গে সঙ্গে খালি নাও হতে পারে।
+Windows Run-এ `%temp%` লিখলে File Explorer-এ Temp ফোল্ডার খুলে যায়। এই কোড পুরোনো ফাইলগুলো সাইজ অনুযায়ী সাজিয়ে দেখায়। Windows Update cache বা Thumbnails দেখতে **Settings → System → Storage → Temporary files** খুলুন।
 
-Windows Run-এ `%temp%` লিখলে Explorer-এ হাতে ফাইল বাছতে হয়। এই স্ক্রিপ্ট পুরোনো ফাইলগুলো নম্বর ও সাইজসহ একসঙ্গে দেখায়। Windows Update cache, Thumbnails বা অন্য ক্যাটাগরির জন্য **Settings → System → Storage → Temporary files** ব্যবহার করুন।
-
-CPU, RAM, GPU ও স্টোরেজ রিপোর্ট, ডুপ্লিকেট যাচাই এবং ড্যাশবোর্ডের জন্য পূর্ণ Windows 11 সংস্করণ দেখুন। [Full Optimizer Preview](https://github.com/tonystarkbro/stark-bro-pc-optimizer/releases/tag/v5.0.0-preview.5)
+CPU, RAM, GPU ও স্টোরেজ রিপোর্ট, ডুপ্লিকেট যাচাই এবং ড্যাশবোর্ডের জন্য [পূর্ণ Windows 11 Preview](https://github.com/tonystarkbro/stark-bro-pc-optimizer/releases/tag/v5.0.0-preview.5) দেখুন।
 
 [MIT License](LICENSE)
