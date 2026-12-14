@@ -1,5 +1,7 @@
 # STARK BRO PC OPTIMIZER v5.0 Preview 5
 
+**[Copy and run / কপি করে চালান](COPY-AND-RUN.md)** — PowerShell-এ কোড পেস্ট করে পুরোনো Temp ফাইল দেখুন, বাছাই করুন এবং ক্লিনআপের আগে-পরে ফল দেখুন।
+
 ## Quick start / দ্রুত শুরু
 
 **English** • Start with Scan for a local HTML/JSON report. FullCheckup adds duplicate-file review. Cleanup opens Windows Settings so you can choose what to remove.
